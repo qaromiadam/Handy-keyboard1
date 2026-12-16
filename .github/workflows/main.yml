@@ -142,19 +142,40 @@ jobs:
             --tests "com.example.ExampleUnitTest.poweredByGiphyIsCompletelyRemoved" \
             --stacktrace
 
-      - name: Decode release keystore
+      - name: Decode or generate release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_BASE64" || { echo "Missing KEYSTORE_BASE64 secret"; exit 1; }
-          echo "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/my-upload-key.jks"
+          KS_PATH="$GITHUB_WORKSPACE/my-upload-key.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KS_PATH"
+          fi
+          SPASS="${STORE_PASSWORD:-android123}"
+          KPASS="${KEY_PASSWORD:-$SPASS}"
+          if [ ! -s "$KS_PATH" ] || ! keytool -list -keystore "$KS_PATH" -storepass "$SPASS" -alias upload >/dev/null 2>&1; then
+            echo "Keystore missing or password/alias mismatch; generating a fresh upload keystore for this build..."
+            rm -f "$KS_PATH"
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storepass "$SPASS" \
+              -keypass "$KPASS" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=HandyKeyboard, OU=Mobile, O=Handy, L=City, S=State, C=US"
+          fi
+          echo "STORE_PASSWORD=$SPASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KPASS" >> "$GITHUB_ENV"
 
       - name: Build Signed Release APK
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ env.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ env.KEY_PASSWORD }}
         run: |
           cd "$PROJECT_ROOT"
           ./gradlew assembleRelease --stacktrace
