@@ -27,17 +27,31 @@ jobs:
       - name: Setup Gradle
         uses: gradle/gradle-build-action@v3
 
-      - name: Locate project root and make gradlew executable
+      - name: Ensure gradlew exists and is executable
         run: |
           if [ ! -f gradlew ]; then
             GRADLEW_PATH="$(find . -maxdepth 4 -name gradlew -type f | head -n 1)"
-            if [ -z "$GRADLEW_PATH" ]; then
-              echo "Could not locate gradlew anywhere in the repository"
-              exit 1
+            if [ -n "$GRADLEW_PATH" ]; then
+              PROJECT_DIR="$(dirname "$GRADLEW_PATH")"
+              echo "Found gradlew at $GRADLEW_PATH; switching to $PROJECT_DIR"
+              cd "$PROJECT_DIR"
+            else
+              echo "gradlew not found; generating Gradle wrapper..."
+              GRADLE_VER="9.3.1"
+              if [ -f gradle/wrapper/gradle-wrapper.properties ]; then
+                PROP_VER="$(sed -n 's/.*gradle-\([0-9.]*\)-bin\.zip.*/\1/p' gradle/wrapper/gradle-wrapper.properties | head -n 1)"
+                test -n "$PROP_VER" && GRADLE_VER="$PROP_VER"
+              fi
+              if command -v gradle >/dev/null 2>&1; then
+                gradle wrapper --gradle-version "$GRADLE_VER" --distribution-type bin
+              else
+                mkdir -p .gradle-bootstrap gradle/wrapper
+                curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o .gradle-bootstrap/gradle.zip
+                unzip -q .gradle-bootstrap/gradle.zip -d .gradle-bootstrap
+                .gradle-bootstrap/gradle-${GRADLE_VER}/bin/gradle wrapper --gradle-version "$GRADLE_VER" --distribution-type bin
+                rm -rf .gradle-bootstrap
+              fi
             fi
-            PROJECT_DIR="$(dirname "$GRADLEW_PATH")"
-            echo "Found gradlew at $GRADLEW_PATH; switching to $PROJECT_DIR"
-            cd "$PROJECT_DIR"
           fi
           chmod +x gradlew
           echo "PROJECT_ROOT=$(pwd)" >> "$GITHUB_ENV"
