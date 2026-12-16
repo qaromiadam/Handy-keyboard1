@@ -27,10 +27,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/gradle-build-action@v3
 
-      - name: Ensure gradlew exists and is executable
+      - name: Unpack archives if needed and locate project root
         run: |
           if [ ! -f gradlew ]; then
-            GRADLEW_PATH="$(find . -maxdepth 4 -name gradlew -type f | head -n 1)"
+            for z in *.zip */*.zip */*/*.zip; do
+              if [ -f "$z" ]; then
+                echo "Extracting archive: $z"
+                unzip -qo "$z" -d "_unpacked_$(basename "$z" .zip)" || true
+              fi
+            done
+          fi
+
+          if [ ! -f gradlew ]; then
+            GRADLEW_PATH="$(find . -maxdepth 5 -name gradlew -type f | head -n 1)"
             if [ -n "$GRADLEW_PATH" ]; then
               PROJECT_DIR="$(dirname "$GRADLEW_PATH")"
               echo "Found gradlew at $GRADLEW_PATH; switching to $PROJECT_DIR"
