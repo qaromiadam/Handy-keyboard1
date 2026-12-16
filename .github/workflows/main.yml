@@ -27,11 +27,24 @@ jobs:
       - name: Setup Gradle
         uses: gradle/gradle-build-action@v3
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
+      - name: Locate project root and make gradlew executable
+        run: |
+          if [ ! -f gradlew ]; then
+            GRADLEW_PATH="$(find . -maxdepth 4 -name gradlew -type f | head -n 1)"
+            if [ -z "$GRADLEW_PATH" ]; then
+              echo "Could not locate gradlew anywhere in the repository"
+              exit 1
+            fi
+            PROJECT_DIR="$(dirname "$GRADLEW_PATH")"
+            echo "Found gradlew at $GRADLEW_PATH; switching to $PROJECT_DIR"
+            cd "$PROJECT_DIR"
+          fi
+          chmod +x gradlew
+          echo "PROJECT_ROOT=$(pwd)" >> "$GITHUB_ENV"
 
       - name: Verify emoji catalog asset integrity
         run: |
+          cd "$PROJECT_ROOT"
           python3 - <<'EOF'
           from pathlib import Path
 
@@ -50,12 +63,16 @@ jobs:
       - name: Run unit & emoji catalog tests
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --stacktrace
+        run: |
+          cd "$PROJECT_ROOT"
+          ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleUnitTest" --stacktrace
 
       - name: Verify emojis and GIFs work
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleRobolectricTest.emojiCatalogLoadsAssetsAndPersistsRecents" --tests "com.example.ExampleRobolectricTest.gifRepositoryOfflineAndMissingKeyAndCustomImportValidation" --tests "com.example.ExampleRobolectricTest.giphyEndpointBuilderResponseParserAndErrorHandling" --stacktrace
+        run: |
+          cd "$PROJECT_ROOT"
+          ./gradlew :app:testDebugUnitTest --tests "com.example.ExampleRobolectricTest.emojiCatalogLoadsAssetsAndPersistsRecents" --tests "com.example.ExampleRobolectricTest.gifRepositoryOfflineAndMissingKeyAndCustomImportValidation" --tests "com.example.ExampleRobolectricTest.giphyEndpointBuilderResponseParserAndErrorHandling" --stacktrace
 
       - name: Decode release keystore
         env:
@@ -70,12 +87,15 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease --stacktrace
+        run: |
+          cd "$PROJECT_ROOT"
+          ./gradlew assembleRelease --stacktrace
 
       - name: Verify APK launches and works
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
         run: |
+          cd "$PROJECT_ROOT"
           python3 - <<'EOF'
           import zipfile
           from pathlib import Path
@@ -100,5 +120,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: HandyKeyboard-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: "**/app/build/outputs/apk/release/*.apk"
           if-no-files-found: error
