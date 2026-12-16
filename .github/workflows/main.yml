@@ -83,6 +83,47 @@ jobs:
           print(f"Verified {len(lines)} emoji rows in {tsv_path}")
           EOF
 
+      - name: Prepare Gradle settings for offline/CI compatibility
+        run: |
+          cd "$PROJECT_ROOT"
+          python3 - <<'EOF'
+          from pathlib import Path
+          settings_path = Path("settings.gradle.kts")
+          if settings_path.is_file():
+              text = settings_path.read_text(encoding="utf-8")
+              filtered = "\n".join(
+                  line for line in text.splitlines()
+                  if "foojay-resolver-convention" not in line
+              )
+              if filtered != text:
+                  settings_path.write_text(filtered + "\n", encoding="utf-8")
+                  print("Removed foojay-resolver-convention from settings.gradle.kts")
+          EOF
+
+      - name: Set app version to 1.1
+        run: |
+          cd "$PROJECT_ROOT"
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+
+          gradle_file = Path("app/build.gradle.kts")
+          assert gradle_file.is_file(), "Missing app/build.gradle.kts"
+          text = gradle_file.read_text(encoding="utf-8")
+
+          updated, n_name = re.subn(r'versionName\s*=\s*"[^"]*"', 'versionName = "1.1"', text, count=1)
+          assert n_name == 1, "Could not find versionName in app/build.gradle.kts"
+
+          m_code = re.search(r'versionCode\s*=\s*(\d+)', updated)
+          assert m_code, "Could not find versionCode in app/build.gradle.kts"
+          old_code = int(m_code.group(1))
+          new_code = max(old_code, 2)
+          updated = re.sub(r'versionCode\s*=\s*\d+', f'versionCode = {new_code}', updated, count=1)
+
+          gradle_file.write_text(updated, encoding="utf-8")
+          print(f"Updated app/build.gradle.kts -> versionName = \"1.1\", versionCode = {new_code}")
+          EOF
+
       - name: Run fast emoji, GIF & unit tests
         env:
           GIPHY_API_KEY: ${{ secrets.GIPHY_API_KEY }}
@@ -93,8 +134,7 @@ jobs:
             --tests "com.example.ExampleRobolectricTest.emojiCatalogLoadsAssetsAndPersistsRecents" \
             --tests "com.example.ExampleRobolectricTest.gifRepositoryOfflineAndMissingKeyAndCustomImportValidation" \
             --tests "com.example.ExampleRobolectricTest.giphyEndpointBuilderResponseParserAndErrorHandling" \
-            --offline \
-            --rerun-tasks=false \
+            --rerun-tasks \
             -Drobolectric.enabledSdks=34,35,36 \
             --stacktrace || \
           ./gradlew :app:testDebugUnitTest \
@@ -145,7 +185,6 @@ jobs:
           ./gradlew :app:testDebugUnitTest \
             --tests "com.example.ExampleRobolectricTest.notesRepositoryCrudDedupeAndPinProtection" \
             --tests "com.example.ExampleRobolectricTest.offlineChecksReturnOfflineExceptionForGifDownloadAndTranslationModel" \
-            --offline \
             -Drobolectric.enabledSdks=34,35,36 \
             --stacktrace || true
 
